@@ -60,7 +60,7 @@ where
 	Key: ToByond + 'a,
 	Value: ToByond + 'a,
 {
-	let mut list = ByondValue::new_list()?;
+	let list = ByondValue::new_list()?;
 	for (key, value) in pairs {
 		let key = key.to_byond_borrowed()?;
 		if key.is_number() {

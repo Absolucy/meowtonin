@@ -48,8 +48,8 @@ impl ByondValue {
 	/// This can later be used with [`new_ref()`](Self::new_ref) alongside the
 	/// value type to get the value back.
 	pub fn ref_id(&self) -> Option<u32> {
-		let result = unsafe { byond().ByondValue_GetRef(&self.0) };
-		if result == 0 { None } else { Some(result) }
+		self.is_ref()
+			.then(|| unsafe { byond().ByondValue_GetRef(&self.0) })
 	}
 
 	/// Increments the reference count of the value.

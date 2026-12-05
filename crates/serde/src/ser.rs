@@ -126,7 +126,7 @@ impl<'a> Serializer for &'a mut ByondSerializer {
 	where
 		T: Serialize + ?Sized,
 	{
-		let mut list = ByondValue::new_list()?;
+		let list = ByondValue::new_list()?;
 		let value = value.serialize(self)?;
 		list.write_list_index(variant, &value)?;
 		Ok(list)

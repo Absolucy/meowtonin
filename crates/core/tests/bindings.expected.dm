@@ -12,6 +12,19 @@
 #define __TEST_LIB_EXT(handle, symbol) call_ext(handle ||= load_ext(TEST_LIB, symbol))
 #endif
 
+/// Arguments:
+/// * target
+/// * copy
+/// * extra - (optional)
+///
+/// Rust: `fn borrow_all(target: &ByondValue, copy: Cow<ByondValue>, extra: Option<&ByondValue>) -> bool`
+#define borrow_all(target, copy, extra...) __TEST_LIB_EXT(__test_lib_borrow_all, "byond:borrow_all")(target, copy, extra)
+var/static/__test_lib_borrow_all
+
+/// Rust: `fn count_borrowed(args: &[ByondValue]) -> usize`
+#define count_borrowed(args...) __TEST_LIB_EXT(__test_lib_count_borrowed, "byond:count_borrowed")(args)
+var/static/__test_lib_count_borrowed
+
 /// Says hi.
 ///
 /// Arguments:

@@ -130,7 +130,7 @@ impl ByondValue {
 	}
 
 	/// Write to a variable through the ref. Fails if this isn't a ref type.
-	pub fn write_var<Name, Value>(&mut self, name: Name, value: Value) -> ByondResult<()>
+	pub fn write_var<Name, Value>(&self, name: Name, value: Value) -> ByondResult<()>
 	where
 		Name: AsRef<str>,
 		Value: ToByond,
@@ -154,7 +154,7 @@ impl ByondValue {
 		}
 	}
 
-	pub fn write_pointer<Value>(&mut self, value: Value) -> ByondResult<()>
+	pub fn write_pointer<Value>(&self, value: Value) -> ByondResult<()>
 	where
 		Value: ToByond,
 	{

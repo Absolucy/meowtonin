@@ -109,7 +109,7 @@ impl ByondValue {
 	}
 
 	/// Writes items to a list, in place of old contents.
-	pub fn write_list<List>(&mut self, contents: List) -> ByondResult<()>
+	pub fn write_list<List>(&self, contents: List) -> ByondResult<()>
 	where
 		List: IntoIterator<Item = Self>,
 	{
@@ -139,7 +139,7 @@ impl ByondValue {
 	}
 
 	/// Writes an item to a list.
-	pub fn write_list_index<Idx, Value>(&mut self, idx: Idx, value: Value) -> ByondResult<()>
+	pub fn write_list_index<Idx, Value>(&self, idx: Idx, value: Value) -> ByondResult<()>
 	where
 		Idx: ToByond,
 		Value: ToByond,
@@ -153,7 +153,7 @@ impl ByondValue {
 	}
 
 	/// Pushes a value into a list
-	pub fn push_list(&mut self, value: ByondValue) -> ByondResult<()> {
+	pub fn push_list(&self, value: ByondValue) -> ByondResult<()> {
 		if !self.is_list() {
 			return Err(ByondError::NotAList);
 		}
@@ -162,7 +162,7 @@ impl ByondValue {
 	}
 
 	/// Pops a value from a list
-	pub fn pop_list(&mut self) -> ByondResult<Option<ByondValue>> {
+	pub fn pop_list(&self) -> ByondResult<Option<ByondValue>> {
 		if !self.is_list() {
 			return Err(ByondError::NotAList);
 		}

@@ -33,9 +33,9 @@ impl SerializeTupleVariant for ByondVariantSerializer<'_> {
 	}
 
 	fn end(self) -> Result<Self::Ok, Self::Error> {
-		let mut sequence = ByondValue::new_list()?;
+		let sequence = ByondValue::new_list()?;
 		sequence.write_list(self.items)?;
-		let mut list = ByondValue::new_list()?;
+		let list = ByondValue::new_list()?;
 		list.write_list_index(self.variant, &sequence)?;
 		Ok(list)
 	}

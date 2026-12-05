@@ -26,7 +26,7 @@ impl<'a> ByondSeqSerializer<'a> {
 	}
 
 	fn finish(self) -> Result<ByondValue, SerializeError> {
-		let mut list = ByondValue::new_list()?;
+		let list = ByondValue::new_list()?;
 		list.write_list(self.items)?;
 		Ok(list)
 	}

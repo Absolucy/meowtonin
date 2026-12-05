@@ -59,22 +59,19 @@ impl ByondValue {
 		}
 	}
 
-	/// Evaluates whether the [ByondValue] is a reference (object) type or
-	/// not. Does not check validity.
-	///
-	/// An ID of 0 (like `world`) counts as not a reference.
+	/// Evaluates whether the [ByondValue] carries a reference ID (anything but
+	/// null and numbers, strings included). Does not check validity.
 	///
 	/// # Returns
 	/// `true` if the value is a reference, `false` otherwise.
+	#[inline]
 	pub fn is_ref(&self) -> bool {
-		if cfg!(feature = "fast-typechecking") {
-			!matches!(
-				self.get_type(),
-				ByondValueType::Null | ByondValueType::Number
-			) && unsafe { self.0.data.ref_ } != 0
-		} else {
-			unsafe { byond().ByondValue_GetRef(&self.0) != 0 }
-		}
+		// by tag, not ByondValue_GetRef: that returns 0 for a real ID of 0 too
+		// (world, and the first datum a world makes)
+		!matches!(
+			self.get_type(),
+			ByondValueType::Null | ByondValueType::Number
+		)
 	}
 }
 

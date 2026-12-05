@@ -94,7 +94,7 @@ impl SerializeStructVariant for ByondMapSerializer<'_> {
 	}
 
 	fn end(self) -> Result<Self::Ok, Self::Error> {
-		let mut list = ByondValue::new_list()?;
+		let list = ByondValue::new_list()?;
 		if let Some(variant) = self.variant.map(|variant| byondval!(variant)) {
 			list.write_list_index(&variant, &self.map)?;
 		}

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: 0BSD
+use std::borrow::Cow;
+
 use meowtonin::{ByondValue, bindings::generate_dm, byond_fn};
 
 /// Adds two numbers.
@@ -37,6 +39,16 @@ fn greet(
 fn ignore_first(_: f32, mut count: f32) -> f32 {
 	count += 1.0;
 	count
+}
+
+#[byond_fn]
+fn borrow_all(target: &ByondValue, copy: Cow<ByondValue>, extra: Option<&ByondValue>) -> bool {
+	target.is_equivalent(&copy) && extra.is_none()
+}
+
+#[byond_fn(variadic)]
+fn count_borrowed(args: &[ByondValue]) -> usize {
+	args.len()
 }
 
 #[test]

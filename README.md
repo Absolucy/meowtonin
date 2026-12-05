@@ -47,7 +47,7 @@ args and return values convert for you:
 
 BYOND numbers are `f32`, so big integers lose precision. return a `Result` and an `Err` becomes a DM runtime error.
 
-variadic? take one `Vec<ByondValue>`:
+variadic? take one `Vec<ByondValue>`, or `&[ByondValue]` to borrow them:
 
 ```rust
 use meowtonin::{ByondValue, byond_fn};
@@ -60,13 +60,13 @@ fn count_args(args: Vec<ByondValue>) -> usize {
 
 ### Working with BYOND values
 
-`ByondValue` is any BYOND value. take one to poke at objects and lists directly:
+`ByondValue` is any BYOND value. take one to poke at objects and lists directly. take `&ByondValue` (or `Option<&ByondValue>`) to skip the refcount round trip:
 
 ```rust
 use meowtonin::{ByondError, ByondValue, byond_fn};
 
 #[byond_fn]
-fn rename(mut target: ByondValue, new_name: String) -> Result<String, ByondError> {
+fn rename(target: &ByondValue, new_name: String) -> Result<String, ByondError> {
     let old: String = target.read_var("name")?;
     target.write_var("name", new_name)?;
     target.call::<_, _, _, ()>("on_renamed", [old.as_str()])?;
@@ -74,7 +74,7 @@ fn rename(mut target: ByondValue, new_name: String) -> Result<String, ByondError
 }
 
 #[byond_fn]
-fn sum_list(list: ByondValue) -> Result<f32, ByondError> {
+fn sum_list(list: &ByondValue) -> Result<f32, ByondError> {
     list.values()?.map(|value| value.get_number()).sum()
 }
 ```

@@ -39,7 +39,7 @@ default = ["lossy-utf8", "bytemuck"]
 rel-debugging = []
 # Uses lossy string conversion instead of strict UTF-8 converison.
 lossy-utf8 = []
-# Speed up ByondValue type checking by directly using the "type" var in the struct, however this is technically not "official" and may break in future BYOND updates.
+# Does nothing now: every type check reads the "type" var directly. Kept so builds enabling it don't break.
 fast-typechecking = []
 bytemuck = ["meowtonin-byondapi-sys/bytemuck"]
 

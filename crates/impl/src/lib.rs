@@ -5,7 +5,10 @@ use darling::FromMeta;
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{ToTokens, quote};
-use syn::{ItemFn, PatType, ReturnType, parse_macro_input, spanned::Spanned};
+use syn::{
+	GenericArgument, ItemFn, PatType, PathArguments, ReturnType, Type, parse_macro_input,
+	spanned::Spanned,
+};
 
 #[derive(Debug, FromMeta, Clone)]
 #[darling(derive_syn_parse)]
@@ -17,22 +20,81 @@ struct ByondFnArgs {
 	name: Option<String>,
 }
 
-/// Generates the code that parses one argument into a temporary, which the
-/// wrapper then passes to the original function.
-fn generate_arg_parser(param: &PatType, idx: usize) -> TokenStream2 {
+fn is_shared_ref(ty: &Type) -> bool {
+	matches!(ty, Type::Reference(reference) if reference.mutability.is_none())
+}
+
+fn is_named(ty: &Type, name: &str) -> bool {
+	let Type::Path(path) = ty else {
+		return false;
+	};
+	path.qself.is_none()
+		&& path
+			.path
+			.segments
+			.last()
+			.is_some_and(|segment| segment.ident == name)
+}
+
+/// The type argument of `Name<T>` (or `Name<'_, T>`), if `ty` is a path
+/// ending in `name`.
+fn generic_arg<'a>(ty: &'a Type, name: &str) -> Option<&'a Type> {
+	if !is_named(ty, name) {
+		return None;
+	}
+	let Type::Path(path) = ty else {
+		return None;
+	};
+	let PathArguments::AngleBracketed(args) = &path.path.segments.last()?.arguments else {
+		return None;
+	};
+	args.args.iter().find_map(|arg| match arg {
+		GenericArgument::Type(ty) => Some(ty),
+		_ => None,
+	})
+}
+
+/// Generates the code that turns one borrowed argument into what the original
+/// function takes, and the expression the wrapper passes it as.
+fn generate_arg(param: &PatType, idx: usize) -> (TokenStream2, TokenStream2) {
 	let PatType { pat, ty, .. } = param;
 	let arg_name = syn::Ident::new(&format!("__arg_{idx}"), pat.span());
 	let parsed_name = syn::Ident::new(&format!("__parsed_{idx}"), pat.span());
+
+	// argv outlives the call, so these borrow it instead of cloning (no
+	// IncRef/DecRef)
+	if is_shared_ref(ty) {
+		return (quote! {}, quote! { #arg_name });
+	}
+	if generic_arg(ty, "Option").is_some_and(is_shared_ref) {
+		let parse = quote! {
+			let #parsed_name = if #arg_name.is_null() {
+				::std::option::Option::None
+			} else {
+				::std::option::Option::Some(#arg_name)
+			};
+		};
+		return (parse, quote! { #parsed_name });
+	}
+	// only Cow<ByondValue>: Cow<str> and friends still go through FromByond
+	if generic_arg(ty, "Cow").is_some_and(|inner| is_named(inner, "ByondValue")) {
+		let parse = quote! {
+			let #parsed_name = ::std::borrow::Cow::Borrowed(#arg_name);
+		};
+		return (parse, quote! { #parsed_name });
+	}
+
 	let error_message = format!(
 		"failed to parse argument {idx} ({pat}: {ty})",
 		idx = idx + 1,
 		pat = pat.to_token_stream(),
 		ty = ty.to_token_stream(),
 	);
-	quote! {
+	let parse = quote! {
 		let #parsed_name: #ty = <#ty as ::meowtonin::FromByond>::from_byond_ref(#arg_name)
 			.map_err(|err| ::std::format!("{}: {}", #error_message, err))?;
-	}
+	};
+	(parse, quote! { #parsed_name })
 }
 
 /// Generates the return type conversion code based on the function's return
@@ -70,28 +132,28 @@ fn generate_wrapper_fn(
 	return_type: &TokenStream2,
 	return_conversion: &TokenStream2,
 	variadic: bool,
+	borrowed_variadic: bool,
 ) -> TokenStream2 {
 	let (wrapper_params, parse_block, call_args) = if variadic {
-		(
-			quote! { __args: ::std::vec::Vec<::meowtonin::ByondValue> },
-			quote! {},
-			quote! { __args },
-		)
+		let args_type = if borrowed_variadic {
+			quote! { &[::meowtonin::ByondValue] }
+		} else {
+			quote! { ::std::vec::Vec<::meowtonin::ByondValue> }
+		};
+		(quote! { __args: #args_type }, quote! {}, quote! { __args })
 	} else {
 		let arg_names = (0..params.len())
 			.map(|idx| syn::Ident::new(&format!("__arg_{idx}"), proc_macro2::Span::call_site()))
 			.collect::<Vec<_>>();
-		let parsed_names = (0..params.len())
-			.map(|idx| syn::Ident::new(&format!("__parsed_{idx}"), proc_macro2::Span::call_site()))
-			.collect::<Vec<_>>();
-		let parsers = params
+		let (parsers, call_args): (Vec<_>, Vec<_>) = params
 			.iter()
 			.enumerate()
-			.map(|(idx, param)| generate_arg_parser(param, idx));
+			.map(|(idx, param)| generate_arg(param, idx))
+			.unzip();
 		(
 			quote! { #(#arg_names: &::meowtonin::ByondValue),* },
 			quote! { #(#parsers)* },
-			quote! { #(#parsed_names),* },
+			quote! { #(#call_args),* },
 		)
 	};
 
@@ -126,6 +188,7 @@ fn generate_export_fn(
 	wrapper_ident: &syn::Ident,
 	length: usize,
 	args: &ByondFnArgs,
+	borrowed_variadic: bool,
 ) -> TokenStream2 {
 	let func_name_str = func_name.to_string();
 
@@ -133,12 +196,13 @@ fn generate_export_fn(
 	let debug_end = generate_debug_msg(&func_name_str, "end", args);
 	let debug_crash = generate_debug_msg(&func_name_str, "CRASH!!!", args);
 
-	// BYOND holds argv's refs until we return, so only variadic needs its own
-	let let_args = if args.variadic {
+	// BYOND holds argv's refs until we return, so only an owned variadic Vec
+	// needs its own
+	let let_args = if args.variadic && !borrowed_variadic {
 		quote! {
 			let __args = unsafe { ::meowtonin::parse_args(__argc, __argv) };
 		}
-	} else if length > 0 {
+	} else if args.variadic || length > 0 {
 		quote! {
 			let __args = unsafe { ::meowtonin::borrow_args(__argc, __argv) };
 		}
@@ -234,6 +298,8 @@ pub fn byond_fn(attr: TokenStream, item: TokenStream) -> TokenStream {
 	let (return_type, return_conversion) = generate_return_conversion(&func.sig.output);
 
 	let params = metadata::typed_params(&func);
+	let borrowed_variadic =
+		args.variadic && params.first().is_some_and(|param| is_shared_ref(&param.ty));
 	let wrapper_fn = generate_wrapper_fn(
 		&wrapper_ident,
 		func_name,
@@ -241,9 +307,16 @@ pub fn byond_fn(attr: TokenStream, item: TokenStream) -> TokenStream {
 		&return_type,
 		&return_conversion,
 		args.variadic,
+		borrowed_variadic,
 	);
 
-	let export_fn = generate_export_fn(func_name, &wrapper_ident, params.len(), &args);
+	let export_fn = generate_export_fn(
+		func_name,
+		&wrapper_ident,
+		params.len(),
+		&args,
+		borrowed_variadic,
+	);
 
 	let dm_name = args.name.clone().unwrap_or_else(|| func_name.to_string());
 	let submit = metadata::submit_tokens(&func, &param_docs, &dm_name, args.variadic);
