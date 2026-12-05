@@ -33,6 +33,9 @@ pub enum ByondError {
 	/// [`ByondValue`](crate::ByondValue).
 	#[error("BYOND string was invalid UTF-8")]
 	NonUtf8String,
+	/// A string passed to BYOND had a NUL byte in the middle.
+	#[error("String contains a NUL byte")]
+	InteriorNul,
 	/// When the BYOND API doesn't tell us what the error is.
 	#[error("Unknown internal BYOND error")]
 	UnknownByondError,
@@ -79,7 +82,7 @@ impl From<Infallible> for ByondError {
 
 impl From<NulError> for ByondError {
 	fn from(_: NulError) -> Self {
-		Self::NonUtf8String
+		Self::InteriorNul
 	}
 }
 

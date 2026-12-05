@@ -69,7 +69,7 @@ use meowtonin::{ByondError, ByondValue, byond_fn};
 fn rename(target: &ByondValue, new_name: String) -> Result<String, ByondError> {
     let old: String = target.read_var("name")?;
     target.write_var("name", new_name)?;
-    target.call::<_, _, _, ()>("on_renamed", [old.as_str()])?;
+    target.call::<()>("on_renamed", [old.as_str()])?;
     Ok(old)
 }
 

@@ -112,13 +112,12 @@ impl ByondValue {
 
 	/// Returns the typepath of the value as a string, if it is a reference.
 	pub fn typepath(&self) -> ByondResult<String> {
-		self.read_var::<_, ByondValue>("type")?.get_string()
+		self.read_var::<ByondValue>("type")?.get_string()
 	}
 
 	/// Read a variable through the ref. Fails if this isn't a ref type.
-	pub fn read_var<Name, Return>(&self, name: Name) -> ByondResult<Return>
+	pub fn read_var<Return>(&self, name: impl AsRef<str>) -> ByondResult<Return>
 	where
-		Name: AsRef<str>,
 		Return: FromByond,
 	{
 		let name_id = lookup_string_id(name).ok_or(ByondError::InvalidVariable)?;

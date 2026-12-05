@@ -122,10 +122,9 @@ impl ByondValue {
 	}
 
 	/// Reads an item (referenced) from a list.
-	pub fn read_list_index<Idx, Value>(&self, idx: &Idx) -> ByondResult<Value>
+	pub fn read_list_index<Return>(&self, idx: &impl ToByond) -> ByondResult<Return>
 	where
-		Idx: ToByond,
-		Value: FromByond,
+		Return: FromByond,
 	{
 		if !self.is_list() {
 			return Err(ByondError::NotAList);
@@ -134,7 +133,7 @@ impl ByondValue {
 			let mut result = MaybeUninit::zeroed();
 			let idx = idx.to_byond_borrowed()?;
 			map_byond_error!(byond().Byond_ReadListIndex(&self.0, &idx.0, result.as_mut_ptr()))?;
-			Value::from_byond(Self(unsafe { result.assume_init() }))
+			Return::from_byond(Self(unsafe { result.assume_init() }))
 		}
 	}
 
@@ -157,7 +156,7 @@ impl ByondValue {
 		if !self.is_list() {
 			return Err(ByondError::NotAList);
 		}
-		self.call::<_, _, _, ()>("Add", [[value]])?; // byond moment
+		self.call::<()>("Add", [[value]])?; // byond moment
 		Ok(())
 	}
 

@@ -9,11 +9,12 @@ impl ByondValue {
 	/// Calls a proc on the given value.
 	///
 	/// Implicitly set waitfor=0, will never block.
-	pub fn call<Name, Arg, ArgList, Return>(&self, name: Name, args: ArgList) -> ByondResult<Return>
+	pub fn call<Return>(
+		&self,
+		name: impl AsRef<str>,
+		args: impl IntoIterator<Item = impl ToByond>,
+	) -> ByondResult<Return>
 	where
-		Name: AsRef<str>,
-		Arg: ToByond,
-		ArgList: IntoIterator<Item = Arg>,
 		Return: FromByond,
 	{
 		let name_id = lookup_string_id(name).ok_or(ByondError::InvalidProc)?;

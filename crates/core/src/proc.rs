@@ -8,11 +8,11 @@ use std::mem::MaybeUninit;
 /// Calls a global proc.
 ///
 /// Implicitly set waitfor=0, will never block.
-pub fn call_global<Name, Arg, ArgList, Return>(name: Name, args: ArgList) -> ByondResult<Return>
+pub fn call_global<Return>(
+	name: impl AsRef<str>,
+	args: impl IntoIterator<Item = impl ToByond>,
+) -> ByondResult<Return>
 where
-	Name: AsRef<str>,
-	Arg: ToByond,
-	ArgList: IntoIterator<Item = Arg>,
 	Return: FromByond,
 {
 	let name_id = lookup_string_id(name).ok_or(ByondError::InvalidProc)?;
