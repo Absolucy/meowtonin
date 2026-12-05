@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: 0BSD
+mod callee;
+
 use crate::{ByondValue, byond, panic::byond_crash, sys::CByondValue};
+pub use callee::{ByondCallee, report_await_error};
 use std::{
 	any::Any,
 	cell::Cell,
@@ -160,15 +163,5 @@ fn os_thread_id() -> usize {
 			fn GetCurrentThreadId() -> u32;
 		}
 		unsafe { GetCurrentThreadId() as usize }
-	}
-}
-
-#[doc(hidden)]
-#[repr(transparent)]
-pub struct ByondCallee(CByondValue);
-
-impl ByondCallee {
-	pub fn finish_and_return(self, return_value: &CByondValue) -> bool {
-		unsafe { byond().Byond_Return(&self.0, return_value) }
 	}
 }

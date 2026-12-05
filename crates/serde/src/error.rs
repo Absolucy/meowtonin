@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: 0BSD
-use std::borrow::Cow;
-
 use meowtonin::ByondError;
 use serde::{de, ser};
+use std::borrow::Cow;
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

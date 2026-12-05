@@ -46,6 +46,10 @@ pub enum ByondError {
 	/// Thrown by us when we know this type does not have a refnumber
 	#[error("Cannot get a ref from this value")]
 	NotReferenceable,
+	/// The proc a [`ByondCallee`](crate::sync::ByondCallee) belongs to is no
+	/// longer waiting.
+	#[error("The awaiting proc is gone")]
+	NotWaiting,
 	#[error(transparent)]
 	Boxed(Box<dyn std::error::Error + Send + Sync + 'static>),
 }

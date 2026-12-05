@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: 0BSD
+use meowtonin::{ByondValue, bindings::generate_dm, byond_fn, sync::ByondCallee};
 use std::borrow::Cow;
-
-use meowtonin::{ByondValue, bindings::generate_dm, byond_fn};
 
 /// Adds two numbers.
 ///
@@ -49,6 +48,12 @@ fn borrow_all(target: &ByondValue, copy: Cow<ByondValue>, extra: Option<&ByondVa
 #[byond_fn(variadic)]
 fn count_borrowed(args: &[ByondValue]) -> usize {
 	args.len()
+}
+
+/// Adds two numbers, eventually.
+#[byond_fn]
+fn slow_add(a: f32, b: Option<f32>, callee: ByondCallee) {
+	callee.spawn(move || a + b.unwrap_or_default());
 }
 
 #[test]

@@ -2,7 +2,7 @@
 // Define TEST_LIB before including this file to change where the library is loaded from.
 
 #ifndef TEST_LIB
-#define TEST_LIB (world.system_type == MS_WINDOWS ? "test_lib" : "libtest_lib")
+#define TEST_LIB (world.system_type == MS_WINDOWS ? "test_lib" : "./libtest_lib.so")
 #endif
 
 // OpenDream has no load_ext, so look the function up on every call there
@@ -10,6 +10,11 @@
 #define __TEST_LIB_EXT(handle, symbol) call_ext(TEST_LIB, symbol)
 #else
 #define __TEST_LIB_EXT(handle, symbol) call_ext(handle ||= load_ext(TEST_LIB, symbol))
+#endif
+
+// debt: await procs pass a trailing null and look the function up on every call to dodge two 516.1689 bugs, drop both once 516.1690 is the minimum
+#if !defined(OPENDREAM) && !defined(SPACEMAN_DMM) && DM_BUILD < 1689
+#error byond,await functions do not work properly on versions below 516.1689, please update!
 #endif
 
 /// Arguments:
@@ -47,6 +52,16 @@ var/static/__test_lib_log_all
 /// Rust: `fn ping()`
 #define ping(...) __TEST_LIB_EXT(__test_lib_ping, "byond:ping")()
 var/static/__test_lib_ping
+
+/// Adds two numbers, eventually.
+///
+/// Arguments:
+/// * a
+/// * b - (optional)
+///
+/// Rust: `fn slow_add(a: f32, b: Option<f32>, callee: ByondCallee)`
+/proc/slow_add(a, b)
+	return call_ext(TEST_LIB, "byond,await:slow_add")(a, b, null)
 
 /// Adds two numbers.
 ///

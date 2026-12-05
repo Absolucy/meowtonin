@@ -4,9 +4,8 @@ pub mod error;
 pub mod ser;
 pub mod value;
 
-use meowtonin::ByondValue;
-
 pub use crate::value::ByondSerde;
+use meowtonin::ByondValue;
 
 pub fn serialize<Value>(v: &Value) -> Result<ByondValue, error::SerializeError>
 where

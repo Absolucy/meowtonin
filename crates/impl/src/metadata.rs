@@ -103,11 +103,12 @@ fn tidy_signature(tokens: &TokenStream2) -> String {
 
 pub fn submit_tokens(
 	func: &ItemFn,
+	params: &[&PatType],
 	param_docs: &[Vec<String>],
 	dm_name: &str,
 	variadic: bool,
+	awaits: bool,
 ) -> TokenStream2 {
-	let params = typed_params(func);
 	let symbol = func.sig.ident.to_string();
 	let docs = doc_lines(&func.attrs);
 	let signature = tidy_signature(&func.sig.to_token_stream());
@@ -150,6 +151,7 @@ pub fn submit_tokens(
 				params: &[#(#param_entries),*],
 				signature: #signature,
 				variadic: #variadic,
+				awaits: #awaits,
 				optional_from: #optional_from,
 			}
 		}

@@ -129,42 +129,48 @@ fn generate_wrapper_fn(
 	wrapper_ident: &syn::Ident,
 	func_name: &syn::Ident,
 	params: &[&PatType],
-	return_type: &TokenStream2,
-	return_conversion: &TokenStream2,
-	variadic: bool,
+	output: &ReturnType,
+	args: &ByondFnArgs,
 	borrowed_variadic: bool,
+	awaits: bool,
 ) -> TokenStream2 {
-	let (wrapper_params, parse_block, call_args) = if variadic {
+	let (return_type, return_conversion) = generate_return_conversion(output);
+	let (mut wrapper_params, parse_block, mut call_args) = if args.variadic {
 		let args_type = if borrowed_variadic {
 			quote! { &[::meowtonin::ByondValue] }
 		} else {
 			quote! { ::std::vec::Vec<::meowtonin::ByondValue> }
 		};
-		(quote! { __args: #args_type }, quote! {}, quote! { __args })
+		(vec![quote! { __args: #args_type }], quote! {}, vec![
+			quote! { __args },
+		])
 	} else {
-		let arg_names = (0..params.len())
-			.map(|idx| syn::Ident::new(&format!("__arg_{idx}"), proc_macro2::Span::call_site()))
-			.collect::<Vec<_>>();
 		let (parsers, call_args): (Vec<_>, Vec<_>) = params
 			.iter()
 			.enumerate()
 			.map(|(idx, param)| generate_arg(param, idx))
 			.unzip();
-		(
-			quote! { #(#arg_names: &::meowtonin::ByondValue),* },
-			quote! { #(#parsers)* },
-			quote! { #(#call_args),* },
-		)
+		let wrapper_params = (0..params.len())
+			.map(|idx| {
+				let name = syn::Ident::new(&format!("__arg_{idx}"), proc_macro2::Span::call_site());
+				quote! { #name: &::meowtonin::ByondValue }
+			})
+			.collect();
+		(wrapper_params, quote! { #(#parsers)* }, call_args)
 	};
+	if awaits {
+		wrapper_params.push(quote! { __callee: ::meowtonin::sync::ByondCallee });
+		call_args.push(quote! { __callee });
+	}
 
 	// has to be `super::`, a bare name would find the export below it instead
 	quote! {
-		fn #wrapper_ident(#wrapper_params)
+		fn #wrapper_ident(#(#wrapper_params),*)
 			-> ::std::result::Result<::meowtonin::ByondValue, ::std::boxed::Box<dyn ::std::error::Error>>
 		{
 			#parse_block
 
-			let ret: #return_type = super::#func_name(#call_args);
+			let ret: #return_type = super::#func_name(#(#call_args),*);
 
 			#return_conversion
 		}
@@ -189,6 +195,7 @@ fn generate_export_fn(
 	length: usize,
 	args: &ByondFnArgs,
 	borrowed_variadic: bool,
+	awaits: bool,
 ) -> TokenStream2 {
 	let func_name_str = func_name.to_string();
 
@@ -210,24 +217,53 @@ fn generate_export_fn(
 		quote! {}
 	};
 
-	let do_call = if args.variadic {
-		quote! {
-			#wrapper_ident(__args)
-		}
-	} else if length > 0 {
-		let args = (0..length).map(|idx| {
-			quote! {
-				__args.get(#idx).unwrap_or(&::meowtonin::ByondValue::NULL)
-			}
-		});
-		quote! {
-			#wrapper_ident(#(#args),*)
-		}
+	let mut call_args = if args.variadic {
+		vec![quote! { __args }]
 	} else {
-		quote! {
-			#wrapper_ident()
-		}
+		(0..length)
+			.map(|idx| {
+				quote! {
+					__args.get(#idx).unwrap_or(&::meowtonin::ByondValue::NULL)
+				}
+			})
+			.collect()
 	};
+	if awaits {
+		call_args.push(quote! { __callee });
+	}
+	let do_call = quote! {
+		#wrapper_ident(#(#call_args),*)
+	};
+
+	if awaits {
+		return quote! {
+			#[unsafe(no_mangle)]
+			#[inline(never)]
+			pub unsafe extern "C-unwind" fn #func_name(
+				__argc: ::meowtonin::sys::u4c,
+				__argv: *mut ::meowtonin::sys::CByondValue,
+				__callee: ::meowtonin::sys::CByondValue,
+			) {
+				::meowtonin::setup_once();
+				let __callee = unsafe { ::meowtonin::sync::ByondCallee::from_raw(__callee) };
+				#debug_start
+				#let_args
+				let __error = match ::std::panic::catch_unwind(move || {
+					#do_call
+				}) {
+					Ok(Ok(_)) => {
+						#debug_end
+						return;
+					}
+					Ok(Err(err)) => format!("{}: {}", #func_name_str, err),
+					Err(_err) => ::meowtonin::panic::get_stack_trace()
+						.unwrap_or_else(|| "unknown error".to_owned()),
+				};
+				#debug_crash
+				::meowtonin::sync::report_await_error(__error);
+			}
+		};
+	}
 
 	quote! {
 		#[unsafe(no_mangle)]
@@ -276,6 +312,11 @@ fn generate_export_fn(
 }
 
 /// Main proc macro attribute that generates BYOND FFI bindings
+///
+/// A function whose last parameter is a `ByondCallee` becomes a
+/// `byond,await:` export: the calling proc sleeps until the callee is finished.
+/// It must return `()`. **Needs BYOND 516.1690 or later**, or 516.1689 through
+/// the procs `generate_dm` writes; see `ByondCallee`.
 #[proc_macro_attribute]
 pub fn byond_fn(attr: TokenStream, item: TokenStream) -> TokenStream {
 	let args: ByondFnArgs = match syn::parse(attr) {
@@ -295,19 +336,54 @@ pub fn byond_fn(attr: TokenStream, item: TokenStream) -> TokenStream {
 	let mod_name = format!("__byond_export_{func_name}");
 	let mod_ident = syn::Ident::new(&mod_name, func_name.span());
 
-	let (return_type, return_conversion) = generate_return_conversion(&func.sig.output);
-
-	let params = metadata::typed_params(&func);
+	let mut params = metadata::typed_params(&func);
+	let callees = params
+		.iter()
+		.filter(|param| is_named(&param.ty, "ByondCallee"))
+		.collect::<Vec<_>>();
+	if let Some(callee) = callees.get(1) {
+		return syn::Error::new_spanned(callee, "only one `ByondCallee` parameter is allowed")
+			.to_compile_error()
+			.into();
+	}
+	let awaits = !callees.is_empty();
+	if awaits {
+		let callee = *callees[0];
+		let error = if !std::ptr::eq(callee, *params.last().unwrap()) {
+			Some((
+				callee.to_token_stream(),
+				"`ByondCallee` has to be the last parameter",
+			))
+		} else if args.variadic {
+			Some((
+				callee.to_token_stream(),
+				"`variadic` functions can't take a `ByondCallee`",
+			))
+		} else if let ReturnType::Type(_, ty) = &func.sig.output {
+			Some((
+				ty.to_token_stream(),
+				"await functions return `()`, wake the proc through the `ByondCallee` instead",
+			))
+		} else {
+			None
+		};
+		if let Some((tokens, message)) = error {
+			return syn::Error::new_spanned(tokens, message)
+				.to_compile_error()
+				.into();
+		}
+		params.pop();
+	}
 	let borrowed_variadic =
 		args.variadic && params.first().is_some_and(|param| is_shared_ref(&param.ty));
 	let wrapper_fn = generate_wrapper_fn(
 		&wrapper_ident,
 		func_name,
 		&params,
-		&return_type,
-		&return_conversion,
-		args.variadic,
+		&func.sig.output,
+		&args,
 		borrowed_variadic,
+		awaits,
 	);
 
 	let export_fn = generate_export_fn(
@@ -316,10 +392,12 @@ pub fn byond_fn(attr: TokenStream, item: TokenStream) -> TokenStream {
 		params.len(),
 		&args,
 		borrowed_variadic,
+		awaits,
 	);
 
 	let dm_name = args.name.clone().unwrap_or_else(|| func_name.to_string());
-	let submit = metadata::submit_tokens(&func, &param_docs, &dm_name, args.variadic);
+	let submit =
+		metadata::submit_tokens(&func, &params, &param_docs, &dm_name, args.variadic, awaits);
 
 	quote! {
 		#func

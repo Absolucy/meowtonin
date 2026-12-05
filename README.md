@@ -13,7 +13,7 @@ BYOND is 32-bit, so build for `i686`:
 crate-type = ["cdylib"]
 
 [dependencies]
-meowtonin = "0.3"
+meowtonin = "0.5"
 ```
 
 ```sh
@@ -89,6 +89,34 @@ fn on_load() {}
 meowtonin::inventory::submit! { meowtonin::init::InitFunc(on_load) }
 ```
 
+### Await functions
+
+> [!WARNING]
+> needs BYOND 516.1690+, or 516.1689 if you call it through the generated DM file (below). older builds leak references or mangle the sleeping proc.
+
+take a `ByondCallee` as the last param and the calling proc sleeps until you wake it. `spawn` runs a closure on its own thread and wakes the proc with what it returns:
+
+```rust
+use meowtonin::{byond_fn, sync::ByondCallee};
+
+#[byond_fn]
+fn slow_shout(text: String, callee: ByondCallee) {
+    callee.spawn(move || text.to_uppercase());
+}
+```
+
+call it through the generated DM file (below), which works around the 516.1689 bugs:
+
+```dm
+var/loud = slow_shout("hello") // the proc sleeps here, the server keeps ticking
+```
+
+- `callee.finish(value)` wakes it yourself, e.g. from your own thread pool.
+- drop the callee or panic, and the proc wakes with null (panics get logged).
+- params you move into the thread have to be owned (`String`, `ByondValue`, ...), not `&ByondValue`.
+- the world has to be ticking, or the proc never wakes.
+- on windows, `world.Reboot()` while a job is still running crashes Dream Daemon: BYOND unloads the library out from under the thread. let jobs finish before rebooting.
+
 ### Generating the DM file
 
 doc comments (on the function and on each param) carry over to a generated DM file:
@@ -129,7 +157,8 @@ var/static/__mylib_add
 
 - defines use the rust function name, so add a prefix (or use `name`). otherwise an `add(...)` elsewhere in your code gets rewritten.
 - trailing `Option` params can be left off the call.
-- define `MYLIB` before including the file to change where the library loads from.
+- await functions get a proc instead of a define, and the file refuses to compile below 516.1689.
+- define `MYLIB` before including the file to change where the library loads from. on linux it defaults to `./libmylib.so` next to your `.dmb`.
 - `__MYLIB_EXT` caches each function with `load_ext`, except under OpenDream, which has no `load_ext` and gets plain `call_ext`.
 
 ## Credits
