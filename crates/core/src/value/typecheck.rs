@@ -40,8 +40,11 @@ impl ByondValue {
 	/// # Returns
 	/// `true` if the value is a list, `false` otherwise.
 	pub fn is_list(&self) -> bool {
-		// no fast typechecking here, a LOT of things are considered a list
-		unsafe { byond().ByondValue_IsList(&self.0) }
+		match self.get_type() {
+			ByondValueType::Null => false,
+			ByondValueType::List | ByondValueType::Alist => true,
+			_ => unsafe { byond().ByondValue_IsList(&self.0) },
+		}
 	}
 
 	/// Evaluates whether the [ByondValue] is considered "true" or not.
@@ -49,7 +52,11 @@ impl ByondValue {
 	/// # Returns
 	/// `true` if the value is logically true, `false` otherwise.
 	pub fn is_true(&self) -> bool {
-		unsafe { byond().ByondValue_IsTrue(&self.0) }
+		match self.get_type() {
+			ByondValueType::Null => false,
+			ByondValueType::Number => unsafe { self.0.data.num != 0.0 },
+			_ => unsafe { byond().ByondValue_IsTrue(&self.0) },
+		}
 	}
 
 	/// Evaluates whether the [ByondValue] is a reference (object) type or
