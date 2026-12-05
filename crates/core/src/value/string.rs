@@ -3,16 +3,38 @@ use crate::{ByondError, ByondResult, ByondValue, byond, sys::u4c};
 use std::{mem::MaybeUninit, slice};
 
 impl ByondValue {
-	pub fn new_string<Str>(string: Str) -> Self
-	where
-		Str: Into<Vec<u8>>,
-	{
-		let mut string = string.into();
-		string.push(0);
+	pub fn new_string(string: impl AsRef<[u8]>) -> Self {
+		let bytes = string.as_ref();
+		let mut stack = [0u8; 256];
+		if bytes.len() < stack.len() {
+			stack[..bytes.len()].copy_from_slice(bytes);
+			return unsafe { Self::from_nul_terminated(&stack) };
+		}
+		let mut heap = Vec::with_capacity(bytes.len() + 1);
+		heap.extend_from_slice(bytes);
+		heap.push(0);
+		unsafe { Self::from_nul_terminated(&heap) }
+	}
+
+	/// Like [`new_string`](Self::new_string), but reuses the buffer when it
+	/// has room for the NUL.
+	pub fn new_string_owned(string: impl Into<Vec<u8>>) -> Self {
+		let mut bytes = string.into();
+		if bytes.len() == bytes.capacity() {
+			return Self::new_string(bytes);
+		}
+		bytes.push(0);
+		unsafe { Self::from_nul_terminated(&bytes) }
+	}
+
+	/// # Safety
+	/// `bytes` must contain a NUL. BYOND copies the string, so `bytes` only
+	/// has to outlive the call.
+	pub(crate) unsafe fn from_nul_terminated(bytes: &[u8]) -> Self {
+		let mut value = MaybeUninit::zeroed();
 		unsafe {
-			let mut value = MaybeUninit::zeroed();
-			byond().ByondValue_SetStr(value.as_mut_ptr(), string.as_ptr().cast());
-			Self(unsafe { value.assume_init() })
+			byond().ByondValue_SetStr(value.as_mut_ptr(), bytes.as_ptr().cast());
+			Self(value.assume_init())
 		}
 	}
 

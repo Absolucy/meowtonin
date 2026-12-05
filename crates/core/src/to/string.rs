@@ -16,11 +16,15 @@ impl ToByond for String {
 	fn to_byond(&self) -> ByondResult<ByondValue> {
 		self.as_str().to_byond()
 	}
+
+	fn into_byond_cow<'a>(self) -> ByondResult<Cow<'a, ByondValue>> {
+		Ok(Cow::Owned(ByondValue::new_string_owned(self)))
+	}
 }
 
 impl ToByond for &CStr {
 	fn to_byond(&self) -> ByondResult<ByondValue> {
-		Ok(ByondValue::new_string(self.to_bytes()))
+		Ok(unsafe { ByondValue::from_nul_terminated(self.to_bytes_with_nul()) })
 	}
 }
 
@@ -40,6 +44,16 @@ impl ToByond for Cow<'_, str> {
 	fn to_byond(&self) -> ByondResult<ByondValue> {
 		Ok(ByondValue::new_string(self.as_ref()))
 	}
+
+	fn into_byond_cow<'a>(self) -> ByondResult<Cow<'a, ByondValue>>
+	where
+		Self: 'a,
+	{
+		Ok(Cow::Owned(match self {
+			Cow::Borrowed(string) => ByondValue::new_string(string),
+			Cow::Owned(string) => ByondValue::new_string_owned(string),
+		}))
+	}
 }
 
 impl ToByond for &Path {
@@ -54,11 +68,21 @@ impl ToByond for PathBuf {
 	fn to_byond(&self) -> ByondResult<ByondValue> {
 		self.as_path().to_byond()
 	}
+
+	fn into_byond_cow<'a>(self) -> ByondResult<Cow<'a, ByondValue>> {
+		self.into_os_string().into_byond_cow()
+	}
 }
 
 impl ToByond for OsString {
 	fn to_byond(&self) -> ByondResult<ByondValue> {
 		self.as_os_str().to_byond()
+	}
+
+	fn into_byond_cow<'a>(self) -> ByondResult<Cow<'a, ByondValue>> {
+		self.into_string()
+			.map(|string| Cow::Owned(ByondValue::new_string_owned(string)))
+			.map_err(|_| ByondError::NonUtf8String)
 	}
 }
 
