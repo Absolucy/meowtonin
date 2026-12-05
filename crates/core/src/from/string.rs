@@ -3,6 +3,7 @@ use crate::{ByondError, ByondResult, ByondValue, ByondValueType, FromByond};
 use std::{
 	borrow::Cow,
 	ffi::{CStr, CString},
+	mem::MaybeUninit,
 	path::PathBuf,
 };
 
@@ -24,7 +25,13 @@ impl FromByond for CString {
 	fn from_byond_ref(value: &ByondValue) -> ByondResult<Self> {
 		match value.get_type() {
 			ByondValueType::String => {
-				Ok(CStr::from_bytes_until_nul(value.get_string_bytes()?.as_slice())?.to_owned())
+				let mut stack = [MaybeUninit::uninit(); 256];
+				Ok(match value.string_bytes_with_nul(&mut stack)? {
+					Cow::Borrowed(bytes) => {
+						unsafe { CStr::from_bytes_with_nul_unchecked(bytes) }.to_owned()
+					}
+					Cow::Owned(bytes) => unsafe { CString::from_vec_with_nul_unchecked(bytes) },
+				})
 			}
 			ByondValueType::Null => Ok(CString::default()),
 			other => Err(not_a_string(other)),

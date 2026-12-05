@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: 0BSD
 use crate::{ByondError, ByondResult, ByondValue, byond, sys::u4c};
-use std::{mem::MaybeUninit, slice};
+use std::{borrow::Cow, mem::MaybeUninit, slice};
 
 impl ByondValue {
 	pub fn new_string(string: impl AsRef<[u8]>) -> Self {
@@ -16,8 +16,7 @@ impl ByondValue {
 		unsafe { Self::from_nul_terminated(&heap) }
 	}
 
-	/// Like [`new_string`](Self::new_string), but reuses the buffer when it
-	/// has room for the NUL.
+	/// Like [`new_string`](Self::new_string), but reuses the buffer if it can.
 	pub fn new_string_owned(string: impl Into<Vec<u8>>) -> Self {
 		let mut bytes = string.into();
 		if bytes.len() == bytes.capacity() {
@@ -27,9 +26,7 @@ impl ByondValue {
 		unsafe { Self::from_nul_terminated(&bytes) }
 	}
 
-	/// # Safety
-	/// `bytes` must contain a NUL. BYOND copies the string, so `bytes` only
-	/// has to outlive the call.
+	/// `bytes` must contain a NUL.
 	pub(crate) unsafe fn from_nul_terminated(bytes: &[u8]) -> Self {
 		let mut value = MaybeUninit::zeroed();
 		unsafe {
@@ -49,35 +46,54 @@ impl ByondValue {
 	}
 
 	pub fn get_string(&self) -> ByondResult<String> {
-		let mut stack = [MaybeUninit::<u8>::uninit(); 256];
+		let mut stack = [MaybeUninit::uninit(); 256];
+		let string = match self.string_bytes_with_nul(&mut stack)? {
+			Cow::Borrowed(bytes) => match std::str::from_utf8(&bytes[..bytes.len() - 1]) {
+				Ok(string) => Ok(string.to_owned()),
+				Err(_) => Err(bytes[..bytes.len() - 1].to_vec()),
+			},
+			Cow::Owned(mut bytes) => {
+				bytes.pop();
+				String::from_utf8(bytes).map_err(|error| error.into_bytes())
+			}
+		};
+		match string {
+			Ok(string) => Ok(string),
+			Err(bytes) if cfg!(feature = "lossy-utf8") => {
+				Ok(String::from_utf8_lossy(&bytes).into_owned())
+			}
+			Err(_) => Err(ByondError::NonUtf8String),
+		}
+	}
+
+	pub(crate) fn string_bytes_with_nul<'a>(
+		&self,
+		stack: &'a mut [MaybeUninit<u8>; 256],
+	) -> ByondResult<Cow<'a, [u8]>> {
 		let mut len = stack.len() as u4c;
 		if unsafe { byond().Byond_ToString(&self.0, stack.as_mut_ptr().cast(), &mut len) } {
 			let written = unsafe { slice::from_raw_parts(stack.as_ptr().cast(), len as usize) };
-			return bytes_to_string(written);
+			return Ok(Cow::Borrowed(&written[..nul_end(written)?]));
 		}
 		if len == 0 {
 			return Err(ByondError::get_last_byond_error());
 		}
-		let buffer = unsafe {
+		let mut buffer = unsafe {
 			crate::misc::with_buffer::<_, u8, _, _>(
 				Some(len as usize),
 				|ptr, len| byond().Byond_ToString(&self.0, ptr.cast(), len),
 				|buffer| buffer,
 			)
 		}?;
-		bytes_to_string(&buffer)
+		buffer.truncate(nul_end(&buffer)?);
+		Ok(Cow::Owned(buffer))
 	}
 }
 
-fn bytes_to_string(bytes: &[u8]) -> ByondResult<String> {
-	let nul = bytes
+fn nul_end(bytes: &[u8]) -> ByondResult<usize> {
+	bytes
 		.iter()
 		.position(|&byte| byte == 0)
-		.ok_or(ByondError::NonUtf8String)?;
-	let bytes = &bytes[..nul];
-	match std::str::from_utf8(bytes) {
-		Ok(string) => Ok(string.to_owned()),
-		Err(_) if cfg!(feature = "lossy-utf8") => Ok(String::from_utf8_lossy(bytes).into_owned()),
-		Err(_) => Err(ByondError::NonUtf8String),
-	}
+		.map(|nul| nul + 1)
+		.ok_or(ByondError::NonUtf8String)
 }
