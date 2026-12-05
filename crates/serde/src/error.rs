@@ -5,6 +5,7 @@ use meowtonin::ByondError;
 use serde::{de, ser};
 
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum SerializeError {
 	#[error("byondapi error: {0}")]
 	Byond(#[from] ByondError),
@@ -24,6 +25,7 @@ impl ser::Error for SerializeError {
 }
 
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum DeserializeError {
 	#[error("byondapi error: {0}")]
 	Byond(#[from] ByondError),

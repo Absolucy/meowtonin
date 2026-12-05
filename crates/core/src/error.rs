@@ -10,6 +10,7 @@ use std::{
 pub type ByondResult<T> = std::result::Result<T, ByondError>;
 
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ByondError {
 	/// This error is thrown when you try to convert a
 	/// [`ByondValue`](crate::ByondValue) into a type which it does not
@@ -46,7 +47,7 @@ pub enum ByondError {
 	#[error("Cannot get a ref from this value")]
 	NotReferenceable,
 	#[error(transparent)]
-	Boxed(Box<dyn std::error::Error + Send + 'static>),
+	Boxed(Box<dyn std::error::Error + Send + Sync + 'static>),
 }
 
 impl ByondError {
@@ -59,7 +60,7 @@ impl ByondError {
 
 	pub fn boxed<Err>(err: Err) -> Self
 	where
-		Err: std::error::Error + Send + 'static,
+		Err: std::error::Error + Send + Sync + 'static,
 	{
 		Self::Boxed(Box::new(err))
 	}
