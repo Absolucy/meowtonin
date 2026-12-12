@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: 0BSD
-use crate::{ByondResult, ByondValue, FromByond};
+use crate::{ByondError, ByondResult, ByondValue, FromByond};
 use std::{
+	borrow::Cow,
 	collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
 	hash::{BuildHasher, Hash},
+	rc::Rc,
+	sync::Arc,
 };
 
 impl<Value> FromByond for Vec<Value>
@@ -32,6 +35,126 @@ where
 			.iter()?
 			.map(|(key, value)| Ok((Key::from_byond(key)?, Value::from_byond(value)?)))
 			.collect()
+	}
+}
+
+impl<const LENGTH: usize, Value> FromByond for [Value; LENGTH]
+where
+	Value: FromByond,
+{
+	fn from_byond(value: ByondValue) -> ByondResult<Self> {
+		Self::from_byond_ref(&value)
+	}
+
+	fn from_byond_ref(value: &ByondValue) -> ByondResult<Self> {
+		let items: Vec<Value> = value.collect_values()?;
+		items
+			.try_into()
+			.map_err(|items: Vec<Value>| ByondError::InvalidConversion {
+				expected: Cow::Owned(format!("list of length {LENGTH}")),
+				got: Cow::Owned(format!("list of length {}", items.len())),
+			})
+	}
+}
+
+impl<const LENGTH: usize, Key, Value> FromByond for [(Key, Value); LENGTH]
+where
+	Key: FromByond,
+	Value: FromByond,
+{
+	fn from_byond(value: ByondValue) -> ByondResult<Self> {
+		Self::from_byond_ref(&value)
+	}
+
+	fn from_byond_ref(value: &ByondValue) -> ByondResult<Self> {
+		let items = Vec::<(Key, Value)>::from_byond_ref(value)?;
+		items
+			.try_into()
+			.map_err(|items: Vec<(Key, Value)>| ByondError::InvalidConversion {
+				expected: Cow::Owned(format!("list of length {LENGTH}")),
+				got: Cow::Owned(format!("list of length {}", items.len())),
+			})
+	}
+}
+
+impl<Value> FromByond for Box<[Value]>
+where
+	Value: FromByond,
+{
+	fn from_byond(value: ByondValue) -> ByondResult<Self> {
+		Self::from_byond_ref(&value)
+	}
+
+	fn from_byond_ref(value: &ByondValue) -> ByondResult<Self> {
+		Vec::<Value>::from_byond_ref(value).map(Into::into)
+	}
+}
+
+impl<Value> FromByond for Rc<[Value]>
+where
+	Value: FromByond,
+{
+	fn from_byond(value: ByondValue) -> ByondResult<Self> {
+		Self::from_byond_ref(&value)
+	}
+
+	fn from_byond_ref(value: &ByondValue) -> ByondResult<Self> {
+		Vec::<Value>::from_byond_ref(value).map(Into::into)
+	}
+}
+
+impl<Value> FromByond for Arc<[Value]>
+where
+	Value: FromByond,
+{
+	fn from_byond(value: ByondValue) -> ByondResult<Self> {
+		Self::from_byond_ref(&value)
+	}
+
+	fn from_byond_ref(value: &ByondValue) -> ByondResult<Self> {
+		Vec::<Value>::from_byond_ref(value).map(Into::into)
+	}
+}
+
+impl<Key, Value> FromByond for Box<[(Key, Value)]>
+where
+	Key: FromByond,
+	Value: FromByond,
+{
+	fn from_byond(value: ByondValue) -> ByondResult<Self> {
+		Self::from_byond_ref(&value)
+	}
+
+	fn from_byond_ref(value: &ByondValue) -> ByondResult<Self> {
+		Vec::<(Key, Value)>::from_byond_ref(value).map(Into::into)
+	}
+}
+
+impl<Key, Value> FromByond for Rc<[(Key, Value)]>
+where
+	Key: FromByond,
+	Value: FromByond,
+{
+	fn from_byond(value: ByondValue) -> ByondResult<Self> {
+		Self::from_byond_ref(&value)
+	}
+
+	fn from_byond_ref(value: &ByondValue) -> ByondResult<Self> {
+		Vec::<(Key, Value)>::from_byond_ref(value).map(Into::into)
+	}
+}
+
+impl<Key, Value> FromByond for Arc<[(Key, Value)]>
+where
+	Key: FromByond,
+	Value: FromByond,
+{
+	fn from_byond(value: ByondValue) -> ByondResult<Self> {
+		Self::from_byond_ref(&value)
+	}
+
+	fn from_byond_ref(value: &ByondValue) -> ByondResult<Self> {
+		Vec::<(Key, Value)>::from_byond_ref(value).map(Into::into)
 	}
 }
 

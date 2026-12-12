@@ -4,6 +4,8 @@ use std::{
 	borrow::Cow,
 	collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
 	hash::Hash,
+	rc::Rc,
+	sync::Arc,
 };
 
 fn list_from<'a, Value>(items: impl IntoIterator<Item = &'a Value>) -> ByondResult<ByondValue>
@@ -53,6 +55,33 @@ where
 	}
 }
 
+impl<Value> ToByond for Box<[Value]>
+where
+	Value: ToByond,
+{
+	fn to_byond(&self) -> ByondResult<ByondValue> {
+		list_from(self.iter())
+	}
+}
+
+impl<Value> ToByond for Rc<[Value]>
+where
+	Value: ToByond,
+{
+	fn to_byond(&self) -> ByondResult<ByondValue> {
+		list_from(self.iter())
+	}
+}
+
+impl<Value> ToByond for Arc<[Value]>
+where
+	Value: ToByond,
+{
+	fn to_byond(&self) -> ByondResult<ByondValue> {
+		list_from(self.iter())
+	}
+}
+
 fn assoc_list_from<'a, Key, Value>(
 	pairs: impl IntoIterator<Item = (&'a Key, &'a Value)>,
 ) -> ByondResult<ByondValue>
@@ -78,6 +107,66 @@ where
 }
 
 impl<Key, Value> ToByond for Vec<(Key, Value)>
+where
+	Key: ToByond,
+	Value: ToByond,
+{
+	fn to_byond(&self) -> ByondResult<ByondValue> {
+		assoc_list_from(self.iter().map(|(key, value)| (key, value)))
+	}
+}
+
+impl<const LENGTH: usize, Key, Value> ToByond for [(Key, Value); LENGTH]
+where
+	Key: ToByond,
+	Value: ToByond,
+{
+	fn to_byond(&self) -> ByondResult<ByondValue> {
+		assoc_list_from(self.iter().map(|(key, value)| (key, value)))
+	}
+}
+
+impl<Key, Value> ToByond for &[(Key, Value)]
+where
+	Key: ToByond,
+	Value: ToByond,
+{
+	fn to_byond(&self) -> ByondResult<ByondValue> {
+		assoc_list_from(self.iter().map(|(key, value)| (key, value)))
+	}
+}
+
+impl<const LENGTH: usize, Key, Value> ToByond for &[(Key, Value); LENGTH]
+where
+	Key: ToByond,
+	Value: ToByond,
+{
+	fn to_byond(&self) -> ByondResult<ByondValue> {
+		assoc_list_from(self.iter().map(|(key, value)| (key, value)))
+	}
+}
+
+impl<Key, Value> ToByond for Box<[(Key, Value)]>
+where
+	Key: ToByond,
+	Value: ToByond,
+{
+	fn to_byond(&self) -> ByondResult<ByondValue> {
+		assoc_list_from(self.iter().map(|(key, value)| (key, value)))
+	}
+}
+
+impl<Key, Value> ToByond for Rc<[(Key, Value)]>
+where
+	Key: ToByond,
+	Value: ToByond,
+{
+	fn to_byond(&self) -> ByondResult<ByondValue> {
+		assoc_list_from(self.iter().map(|(key, value)| (key, value)))
+	}
+}
+
+impl<Key, Value> ToByond for Arc<[(Key, Value)]>
 where
 	Key: ToByond,
 	Value: ToByond,
