@@ -148,16 +148,15 @@ impl<'de> Deserializer<'de> for ByondDeserializer {
 	where
 		V: de::Visitor<'de>,
 	{
-		let string = String::from_byond(self.value)?;
-		let char = string.chars().next().ok_or(DeserializeError::EndOfArray)?;
-		visitor.visit_char(char)
+		let char = with_str(&self.value, |string| string.chars().next())?;
+		visitor.visit_char(char.ok_or(DeserializeError::EndOfArray)?)
 	}
 
 	fn deserialize_str<V>(self, visitor: V) -> Result<V::Value, Self::Error>
 	where
 		V: de::Visitor<'de>,
 	{
-		visitor.visit_str(&String::from_byond(self.value)?)
+		with_str(&self.value, |string| visitor.visit_str(string))?
 	}
 
 	fn deserialize_string<V>(self, visitor: V) -> Result<V::Value, Self::Error>
@@ -314,8 +313,16 @@ impl<'de> Deserializer<'de> for ByondDeserializer {
 	where
 		V: de::Visitor<'de>,
 	{
-		visitor.visit_string(self.value.get_string()?)
+		self.value.with_str(|string| visitor.visit_str(string))?
 	}
+}
+
+/// [`String::from_byond`], lent instead of allocated.
+fn with_str<R>(value: &ByondValue, f: impl FnOnce(&str) -> R) -> Result<R, DeserializeError> {
+	if value.get_type() == ByondValueType::String {
+		return Ok(value.with_str(f)?);
+	}
+	Ok(f(&String::from_byond_ref(value)?))
 }
 
 struct ByondSeqAccess {

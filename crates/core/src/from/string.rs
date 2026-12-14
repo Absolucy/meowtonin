@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: 0BSD
 use crate::{ByondError, ByondResult, ByondValue, ByondValueType, FromByond};
-use std::{
-	borrow::Cow,
-	ffi::{CStr, CString},
-	mem::MaybeUninit,
-	path::PathBuf,
-};
+use std::{borrow::Cow, ffi::CString, path::PathBuf};
 
 fn not_a_string(got: ByondValueType) -> ByondError {
 	ByondError::InvalidConversion {
@@ -24,15 +19,7 @@ impl FromByond for CString {
 
 	fn from_byond_ref(value: &ByondValue) -> ByondResult<Self> {
 		match value.get_type() {
-			ByondValueType::String => {
-				let mut stack = [MaybeUninit::uninit(); 256];
-				Ok(match value.string_bytes_with_nul(&mut stack)? {
-					Cow::Borrowed(bytes) => {
-						unsafe { CStr::from_bytes_with_nul_unchecked(bytes) }.to_owned()
-					}
-					Cow::Owned(bytes) => unsafe { CString::from_vec_with_nul_unchecked(bytes) },
-				})
-			}
+			ByondValueType::String => value.get_cstring(),
 			ByondValueType::Null => Ok(CString::default()),
 			other => Err(not_a_string(other)),
 		}
