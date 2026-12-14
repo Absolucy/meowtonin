@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: 0BSD
-use crate::{ByondError, ByondResult, ByondValue, byond, sys::u4c};
+use crate::{
+	ByondError, ByondResult, ByondValue,
+	byond::{TO_STRING_LEN_FIXED, byond},
+	sys::u4c,
+};
 use std::{
 	ffi::{CStr, CString},
 	mem::MaybeUninit,
 	slice,
+	sync::atomic::Ordering,
 };
 
 impl ByondValue {
@@ -155,7 +160,16 @@ impl ByondValue {
 	) -> ByondResult<Written> {
 		let mut len = capacity as u4c;
 		if unsafe { byond().Byond_ToString(&self.0, out.cast(), &mut len) } {
-			return Ok(Written::Wrote(len as usize));
+			if TO_STRING_LEN_FIXED.load(Ordering::Relaxed) {
+				return Ok(Written::Wrote(len as usize));
+			}
+			// workaround for https://www.byond.com/forum/post/2993645
+			let written = unsafe { slice::from_raw_parts(out.cast_const(), capacity) };
+			return written
+				.iter()
+				.position(|byte| unsafe { byte.assume_init() } == 0)
+				.map(|nul| Written::Wrote(nul + 1))
+				.ok_or(ByondError::UnknownByondError);
 		}
 		if len == 0 {
 			return Err(ByondError::get_last_byond_error());

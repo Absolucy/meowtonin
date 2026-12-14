@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: 0BSD
 use meowtonin_byondapi_sys::ByondApi;
-use std::sync::OnceLock;
+use std::sync::{
+	OnceLock,
+	atomic::{AtomicBool, Ordering},
+};
 
 static BYOND: OnceLock<ByondApi> = OnceLock::new();
+
+/// Whether the BYOND build is 1690 or later - indicating that https://www.byond.com/forum/post/2993645 is fixed
+pub(crate) static TO_STRING_LEN_FIXED: AtomicBool = AtomicBool::new(false);
 
 fn load_api() -> ByondApi {
 	// Dynamically load the byondcore dylib.
@@ -17,8 +23,12 @@ fn load_api() -> ByondApi {
 		}
 	};
 	// Initialize ByondApi with the loaded dylib.
-	unsafe { meowtonin_byondapi_sys::ByondApi::init_from_library(library) }
-		.expect("failed to initialize byondapi")
+	let api = unsafe { meowtonin_byondapi_sys::ByondApi::init_from_library(library) }
+		.expect("failed to initialize byondapi");
+	let (mut version, mut build) = (0, 0);
+	unsafe { api.Byond_GetVersion(&mut version, &mut build) };
+	TO_STRING_LEN_FIXED.store(build >= 1690, Ordering::Relaxed);
+	api
 }
 
 #[cold]
