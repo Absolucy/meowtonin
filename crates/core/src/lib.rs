@@ -54,30 +54,8 @@ macro_rules! byondval {
 }
 
 /// # Safety
-/// Don't pass in a null argv pointer please god
-/// Just give this what BYOND gives you and pray for the best
-#[doc(hidden)]
-pub unsafe fn parse_args(argc: sys::u4c, argv: *mut CByondValue) -> Vec<ByondValue> {
-	if argc == 0 || argv.is_null() {
-		return Vec::new();
-	}
-
-	unsafe { std::slice::from_raw_parts(argv, argc as usize) }
-		.iter()
-		.map(|value| {
-			// we need to increment the ref count here because byond will
-			// decrement it when the call returns
-			let value = ByondValue(*value);
-			if value.get_type().is_ref_counted() {
-				value.inc_ref();
-			}
-			value
-		})
-		.collect()
-}
-
-/// # Safety
-/// Same as [`parse_args`], and the slice must not outlive the export call.
+/// Give this exactly what BYOND passed the export, and don't let the slice
+/// outlive the export call.
 #[doc(hidden)]
 pub unsafe fn borrow_args<'a>(argc: sys::u4c, argv: *mut CByondValue) -> &'a [ByondValue] {
 	if argc == 0 || argv.is_null() {

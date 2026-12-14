@@ -135,29 +135,30 @@ fn generate_wrapper_fn(
 	awaits: bool,
 ) -> TokenStream2 {
 	let (return_type, return_conversion) = generate_return_conversion(output);
-	let (mut wrapper_params, parse_block, mut call_args) = if args.variadic {
-		let args_type = if borrowed_variadic {
-			quote! { &[::meowtonin::ByondValue] }
-		} else {
-			quote! { ::std::vec::Vec<::meowtonin::ByondValue> }
-		};
-		(vec![quote! { __args: #args_type }], quote! {}, vec![
-			quote! { __args },
-		])
+	let fixed = if args.variadic {
+		&params[..params.len() - 1]
 	} else {
-		let (parsers, call_args): (Vec<_>, Vec<_>) = params
-			.iter()
-			.enumerate()
-			.map(|(idx, param)| generate_arg(param, idx))
-			.unzip();
-		let wrapper_params = (0..params.len())
-			.map(|idx| {
-				let name = syn::Ident::new(&format!("__arg_{idx}"), proc_macro2::Span::call_site());
-				quote! { #name: &::meowtonin::ByondValue }
-			})
-			.collect();
-		(wrapper_params, quote! { #(#parsers)* }, call_args)
+		params
 	};
+	let (parsers, mut call_args): (Vec<_>, Vec<_>) = fixed
+		.iter()
+		.enumerate()
+		.map(|(idx, param)| generate_arg(param, idx))
+		.unzip();
+	let mut wrapper_params = (0..fixed.len())
+		.map(|idx| {
+			let name = syn::Ident::new(&format!("__arg_{idx}"), proc_macro2::Span::call_site());
+			quote! { #name: &::meowtonin::ByondValue }
+		})
+		.collect::<Vec<_>>();
+	if args.variadic {
+		wrapper_params.push(quote! { __rest: &[::meowtonin::ByondValue] });
+		call_args.push(if borrowed_variadic {
+			quote! { __rest }
+		} else {
+			quote! { __rest.to_vec() }
+		});
+	}
 	if awaits {
 		wrapper_params.push(quote! { __callee: ::meowtonin::sync::ByondCallee });
 		call_args.push(quote! { __callee });
@@ -168,7 +169,7 @@ fn generate_wrapper_fn(
 		fn #wrapper_ident(#(#wrapper_params),*)
 			-> ::std::result::Result<::meowtonin::ByondValue, ::std::boxed::Box<dyn ::std::error::Error>>
 		{
-			#parse_block
+			#(#parsers)*
 
 			let ret: #return_type = super::#func_name(#(#call_args),*);
 
@@ -192,9 +193,8 @@ fn generate_debug_msg(func_name: &str, msg_type: &str, args: &ByondFnArgs) -> To
 fn generate_export_fn(
 	func_name: &syn::Ident,
 	wrapper_ident: &syn::Ident,
-	length: usize,
+	fixed_len: usize,
 	args: &ByondFnArgs,
-	borrowed_variadic: bool,
 	awaits: bool,
 ) -> TokenStream2 {
 	let func_name_str = func_name.to_string();
@@ -203,13 +203,7 @@ fn generate_export_fn(
 	let debug_end = generate_debug_msg(&func_name_str, "end", args);
 	let debug_crash = generate_debug_msg(&func_name_str, "CRASH!!!", args);
 
-	// BYOND holds argv's refs until we return, so only an owned variadic Vec
-	// needs its own
-	let let_args = if args.variadic && !borrowed_variadic {
-		quote! {
-			let __args = unsafe { ::meowtonin::parse_args(__argc, __argv) };
-		}
-	} else if args.variadic || length > 0 {
+	let let_args = if args.variadic || fixed_len > 0 {
 		quote! {
 			let __args = unsafe { ::meowtonin::borrow_args(__argc, __argv) };
 		}
@@ -217,17 +211,17 @@ fn generate_export_fn(
 		quote! {}
 	};
 
-	let mut call_args = if args.variadic {
-		vec![quote! { __args }]
-	} else {
-		(0..length)
-			.map(|idx| {
-				quote! {
-					__args.get(#idx).unwrap_or(&::meowtonin::ByondValue::NULL)
-				}
-			})
-			.collect()
-	};
+	let mut call_args = (0..fixed_len)
+		.map(|idx| {
+			quote! {
+				__args.get(#idx).unwrap_or(&::meowtonin::ByondValue::NULL)
+			}
+		})
+		.collect::<Vec<_>>();
+	if args.variadic {
+		// get, not index: DM can pass fewer args than there are fixed params
+		call_args.push(quote! { __args.get(#fixed_len..).unwrap_or(&[]) });
+	}
 	if awaits {
 		call_args.push(quote! { __callee });
 	}
@@ -313,6 +307,9 @@ fn generate_export_fn(
 
 /// Main proc macro attribute that generates BYOND FFI bindings
 ///
+/// With `variadic`, the last parameter (`Vec<ByondValue>` or `&[ByondValue]`)
+/// gets every argument after the ones the parameters before it take.
+///
 /// A function whose last parameter is a `ByondCallee` becomes a
 /// `byond,await:` export: the calling proc sleeps until the callee is finished.
 /// It must return `()`. **Needs BYOND 516.1690 or later**, or 516.1689 through
@@ -374,8 +371,16 @@ pub fn byond_fn(attr: TokenStream, item: TokenStream) -> TokenStream {
 		}
 		params.pop();
 	}
+	if args.variadic && params.is_empty() {
+		return syn::Error::new_spanned(
+			&func.sig,
+			"`variadic` functions need a trailing `Vec<ByondValue>` or `&[ByondValue]` parameter",
+		)
+		.to_compile_error()
+		.into();
+	}
 	let borrowed_variadic =
-		args.variadic && params.first().is_some_and(|param| is_shared_ref(&param.ty));
+		args.variadic && params.last().is_some_and(|param| is_shared_ref(&param.ty));
 	let wrapper_fn = generate_wrapper_fn(
 		&wrapper_ident,
 		func_name,
@@ -389,9 +394,8 @@ pub fn byond_fn(attr: TokenStream, item: TokenStream) -> TokenStream {
 	let export_fn = generate_export_fn(
 		func_name,
 		&wrapper_ident,
-		params.len(),
+		params.len() - usize::from(args.variadic),
 		&args,
-		borrowed_variadic,
 		awaits,
 	);
 

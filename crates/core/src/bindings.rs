@@ -156,8 +156,7 @@ fn write_wrapper(out: &mut String, func: &ExportedFn, lib_ident: &str, lib_defin
 		return;
 	}
 	let (macro_params, call_args) = if func.variadic {
-		let name = names.first().copied().unwrap_or("args");
-		(format!("{name}..."), name.to_owned())
+		(format!("{}...", names.join(", ")), names.join(", "))
 	} else if names.is_empty() {
 		("...".to_owned(), String::new())
 	} else if first_optional < names.len() {

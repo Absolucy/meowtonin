@@ -47,7 +47,7 @@ args and return values convert for you:
 
 BYOND numbers are `f32`, so big integers lose precision. return a `Result` and an `Err` becomes a DM runtime error.
 
-variadic? take one `Vec<ByondValue>`, or `&[ByondValue]` to borrow them:
+variadic? the last param takes every arg the ones before it didn't, as a `Vec<ByondValue>`, or `&[ByondValue]` to borrow them:
 
 ```rust
 use meowtonin::{ByondValue, byond_fn};
@@ -55,6 +55,11 @@ use meowtonin::{ByondValue, byond_fn};
 #[byond_fn(variadic)]
 fn count_args(args: Vec<ByondValue>) -> usize {
     args.len()
+}
+
+#[byond_fn(variadic)]
+fn count_extra(name: String, rest: &[ByondValue]) -> String {
+    format!("{name} got {} more", rest.len())
 }
 ```
 

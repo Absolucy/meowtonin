@@ -50,6 +50,16 @@ fn count_borrowed(args: &[ByondValue]) -> usize {
 	args.len()
 }
 
+#[byond_fn(variadic)]
+fn tag_all(prefix: String, rest: &[ByondValue]) -> String {
+	format!("{prefix}{}", rest.len())
+}
+
+#[byond_fn(variadic)]
+fn keep_rest(target: &ByondValue, rest: Vec<ByondValue>) -> bool {
+	rest.iter().any(|value| value.is_equivalent(target))
+}
+
 /// Adds two numbers, eventually.
 #[byond_fn]
 fn slow_add(a: f32, b: Option<f32>, callee: ByondCallee) {

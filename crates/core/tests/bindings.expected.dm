@@ -45,6 +45,10 @@ var/static/__test_lib_greet
 #define ignore_first(arg_1, count) __TEST_LIB_EXT(__test_lib_ignore_first, "byond:ignore_first")(arg_1, count)
 var/static/__test_lib_ignore_first
 
+/// Rust: `fn keep_rest(target: &ByondValue, rest: Vec<ByondValue>) -> bool`
+#define keep_rest(target, rest...) __TEST_LIB_EXT(__test_lib_keep_rest, "byond:keep_rest")(target, rest)
+var/static/__test_lib_keep_rest
+
 /// Rust: `fn log_all(args: Vec<ByondValue>)`
 #define log_all(args...) __TEST_LIB_EXT(__test_lib_log_all, "byond:log_all")(args)
 var/static/__test_lib_log_all
@@ -62,6 +66,10 @@ var/static/__test_lib_ping
 /// Rust: `fn slow_add(a: f32, b: Option<f32>, callee: ByondCallee)`
 /proc/slow_add(a, b)
 	return call_ext(TEST_LIB, "byond,await:slow_add")(a, b, null)
+
+/// Rust: `fn tag_all(prefix: String, rest: &[ByondValue]) -> String`
+#define tag_all(prefix, rest...) __TEST_LIB_EXT(__test_lib_tag_all, "byond:tag_all")(prefix, rest)
+var/static/__test_lib_tag_all
 
 /// Adds two numbers.
 ///
