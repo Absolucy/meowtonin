@@ -36,7 +36,7 @@ pub use crate::{
 	proc::call_global,
 	sys::ByondVersion,
 	to::ToByond,
-	value::{ByondValue, typecheck::ByondValueType},
+	value::{ByondValue, string::StringWriter, typecheck::ByondValueType},
 	xyz::ByondXYZ,
 };
 pub use inventory;

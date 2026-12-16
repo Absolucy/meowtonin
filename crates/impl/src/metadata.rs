@@ -73,7 +73,7 @@ fn is_option(ty: &Type) -> bool {
 
 /// `quote` prints `Vec < u8 >` and `a : u8`; squash that back into
 /// something that reads like Rust.
-fn tidy_signature(tokens: &TokenStream2) -> String {
+pub(crate) fn tidy_signature(tokens: &TokenStream2) -> String {
 	let mut text = tokens
 		.to_string()
 		.split_whitespace()

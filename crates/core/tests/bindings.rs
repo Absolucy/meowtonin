@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: 0BSD
 use meowtonin::{ByondValue, bindings::generate_dm, byond_fn, sync::ByondCallee};
-use std::borrow::Cow;
+use std::{borrow::Cow, path::Path};
 
 /// Adds two numbers.
 ///
@@ -64,6 +64,27 @@ fn keep_rest(target: &ByondValue, rest: Vec<ByondValue>) -> bool {
 #[byond_fn]
 fn slow_add(a: f32, b: Option<f32>, callee: ByondCallee) {
 	callee.spawn(move || a + b.unwrap_or_default());
+}
+
+#[byond_fn]
+fn borrow_text<'a>(
+	text: &'a str,
+	path: &Path,
+	bytes: &[u8],
+	extra: Option<&str>,
+	opt_path: Option<&Path>,
+	opt_bytes: Option<&[u8]>,
+) -> Cow<'a, str> {
+	let _ = (path, bytes, opt_path, opt_bytes);
+	match extra {
+		Some(suffix) => Cow::Owned(format!("{text}{suffix}")),
+		None => Cow::Borrowed(text),
+	}
+}
+
+#[byond_fn]
+fn trim_borrow(text: &str) -> Result<&str, String> {
+	Ok(text.trim())
 }
 
 #[test]

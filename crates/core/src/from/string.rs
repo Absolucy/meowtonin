@@ -2,7 +2,7 @@
 use crate::{ByondError, ByondResult, ByondValue, ByondValueType, FromByond};
 use std::{borrow::Cow, ffi::CString, path::PathBuf};
 
-fn not_a_string(got: ByondValueType) -> ByondError {
+pub(crate) fn not_a_string(got: ByondValueType) -> ByondError {
 	ByondError::InvalidConversion {
 		expected: Cow::Borrowed("string"),
 		got: got.name(),

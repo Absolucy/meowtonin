@@ -26,6 +26,18 @@
 #define borrow_all(target, copy, extra...) __TEST_LIB_EXT(__test_lib_borrow_all, "byond:borrow_all")(target, copy, extra)
 var/static/__test_lib_borrow_all
 
+/// Arguments:
+/// * text
+/// * path
+/// * bytes
+/// * extra - (optional)
+/// * opt_path - (optional)
+/// * opt_bytes - (optional)
+///
+/// Rust: `fn borrow_text<'a>(text: &'a str, path: &Path, bytes: &[u8], extra: Option<&str>, opt_path: Option<&Path>, opt_bytes: Option<&[u8]>) -> Cow<'a, str>`
+#define borrow_text(text, path, bytes, extra...) __TEST_LIB_EXT(__test_lib_borrow_text, "byond:borrow_text")(text, path, bytes, extra)
+var/static/__test_lib_borrow_text
+
 /// Rust: `fn count_borrowed(args: &[ByondValue]) -> usize`
 #define count_borrowed(args...) __TEST_LIB_EXT(__test_lib_count_borrowed, "byond:count_borrowed")(args)
 var/static/__test_lib_count_borrowed
@@ -82,3 +94,7 @@ var/static/__test_lib_tag_all
 /// Rust: `fn add(a: f32, b: f32) -> f32`
 #define test_lib_add(a, b) __TEST_LIB_EXT(__test_lib_add, "byond:add")(a, b)
 var/static/__test_lib_add
+
+/// Rust: `fn trim_borrow(text: &str) -> Result<&str, String>`
+#define trim_borrow(text) __TEST_LIB_EXT(__test_lib_trim_borrow, "byond:trim_borrow")(text)
+var/static/__test_lib_trim_borrow

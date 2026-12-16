@@ -20,8 +20,31 @@ struct ByondFnArgs {
 	name: Option<String>,
 }
 
+#[derive(Clone, Copy)]
+enum BorrowedRef {
+	ByondValue,
+	Str,
+	Path,
+	Bytes,
+}
+
 fn is_shared_ref(ty: &Type) -> bool {
 	matches!(ty, Type::Reference(reference) if reference.mutability.is_none())
+}
+
+fn borrowed_ref(ty: &Type) -> Option<BorrowedRef> {
+	let Type::Reference(reference) = ty else {
+		return None;
+	};
+	if reference.mutability.is_some() {
+		return None;
+	}
+	match &*reference.elem {
+		Type::Slice(slice) if is_named(&slice.elem, "u8") => Some(BorrowedRef::Bytes),
+		elem if is_named(elem, "str") => Some(BorrowedRef::Str),
+		elem if is_named(elem, "Path") => Some(BorrowedRef::Path),
+		_ => Some(BorrowedRef::ByondValue),
+	}
 }
 
 fn is_named(ty: &Type, name: &str) -> bool {
@@ -54,6 +77,33 @@ fn generic_arg<'a>(ty: &'a Type, name: &str) -> Option<&'a Type> {
 	})
 }
 
+fn arg_error_message(param: &PatType, idx: usize) -> String {
+	format!(
+		"failed to parse argument {idx} ({pat}: {ty})",
+		idx = idx + 1,
+		pat = param.pat.to_token_stream(),
+		ty = metadata::tidy_signature(&param.ty.to_token_stream()),
+	)
+}
+
+fn generate_str_buf_arg(
+	param: &PatType,
+	idx: usize,
+	arg_name: &syn::Ident,
+	parsed_name: &syn::Ident,
+	method: &str,
+) -> (TokenStream2, TokenStream2) {
+	let buf_name = syn::Ident::new(&format!("__buf_{idx}"), param.pat.span());
+	let method_ident = syn::Ident::new(method, proc_macro2::Span::call_site());
+	let error_message = arg_error_message(param, idx);
+	let parse = quote! {
+		let mut #buf_name = ::meowtonin::value::string::StrBuf::new();
+		let #parsed_name = #buf_name.#method_ident(#arg_name)
+			.map_err(|err| ::std::format!("{}: {}", #error_message, err))?;
+	};
+	(parse, quote! { #parsed_name })
+}
+
 /// Generates the code that turns one borrowed argument into what the original
 /// function takes, and the expression the wrapper passes it as.
 fn generate_arg(param: &PatType, idx: usize) -> (TokenStream2, TokenStream2) {
@@ -61,20 +111,45 @@ fn generate_arg(param: &PatType, idx: usize) -> (TokenStream2, TokenStream2) {
 	let arg_name = syn::Ident::new(&format!("__arg_{idx}"), pat.span());
 	let parsed_name = syn::Ident::new(&format!("__parsed_{idx}"), pat.span());
 
-	// argv outlives the call, so these borrow it instead of cloning (no
-	// IncRef/DecRef)
-	if is_shared_ref(ty) {
-		return (quote! {}, quote! { #arg_name });
-	}
-	if generic_arg(ty, "Option").is_some_and(is_shared_ref) {
-		let parse = quote! {
-			let #parsed_name = if #arg_name.is_null() {
-				::std::option::Option::None
-			} else {
-				::std::option::Option::Some(#arg_name)
-			};
+	// argv outlives the call, so &ByondValue borrows it directly;
+	// &str/&Path/&[u8] read into a stack buffer on the wrapper frame instead of
+	// heap-allocating
+	if let Some(kind) = borrowed_ref(ty) {
+		return match kind {
+			BorrowedRef::ByondValue => (quote! {}, quote! { #arg_name }),
+			BorrowedRef::Str => {
+				generate_str_buf_arg(param, idx, &arg_name, &parsed_name, "read_str")
+			}
+			BorrowedRef::Path => {
+				generate_str_buf_arg(param, idx, &arg_name, &parsed_name, "read_path")
+			}
+			BorrowedRef::Bytes => {
+				generate_str_buf_arg(param, idx, &arg_name, &parsed_name, "read_bytes")
+			}
 		};
-		return (parse, quote! { #parsed_name });
+	}
+	if let Some(kind) = generic_arg(ty, "Option").and_then(borrowed_ref) {
+		return match kind {
+			BorrowedRef::ByondValue => {
+				let parse = quote! {
+					let #parsed_name = if #arg_name.is_null() {
+						::std::option::Option::None
+					} else {
+						::std::option::Option::Some(#arg_name)
+					};
+				};
+				(parse, quote! { #parsed_name })
+			}
+			BorrowedRef::Str => {
+				generate_str_buf_arg(param, idx, &arg_name, &parsed_name, "read_opt_str")
+			}
+			BorrowedRef::Path => {
+				generate_str_buf_arg(param, idx, &arg_name, &parsed_name, "read_opt_path")
+			}
+			BorrowedRef::Bytes => {
+				generate_str_buf_arg(param, idx, &arg_name, &parsed_name, "read_opt_bytes")
+			}
+		};
 	}
 	// only Cow<ByondValue>: Cow<str> and friends still go through FromByond
 	if generic_arg(ty, "Cow").is_some_and(|inner| is_named(inner, "ByondValue")) {
@@ -84,12 +159,7 @@ fn generate_arg(param: &PatType, idx: usize) -> (TokenStream2, TokenStream2) {
 		return (parse, quote! { #parsed_name });
 	}
 
-	let error_message = format!(
-		"failed to parse argument {idx} ({pat}: {ty})",
-		idx = idx + 1,
-		pat = pat.to_token_stream(),
-		ty = ty.to_token_stream(),
-	);
+	let error_message = arg_error_message(param, idx);
 	let parse = quote! {
 		let #parsed_name: #ty = <#ty as ::meowtonin::FromByond>::from_byond_ref(#arg_name)
 			.map_err(|err| ::std::format!("{}: {}", #error_message, err))?;
@@ -99,14 +169,14 @@ fn generate_arg(param: &PatType, idx: usize) -> (TokenStream2, TokenStream2) {
 
 /// Generates the return type conversion code based on the function's return
 /// type
-fn generate_return_conversion(ret_type: &ReturnType) -> (TokenStream2, TokenStream2) {
+fn generate_return_conversion(ret_type: &ReturnType) -> TokenStream2 {
 	match ret_type {
-		ReturnType::Default => (quote!(()), quote! {
+		ReturnType::Default => quote! {
 			Ok(::meowtonin::ByondValue::NULL)
-		}),
+		},
 		ReturnType::Type(_, ty) => {
 			let ty_name = quote!(#ty).to_string();
-			let conversion = if ty_name.contains("Result") {
+			if ty_name.contains("Result") {
 				quote! {
 					ret
 						.map_err(::std::boxed::Box::from)
@@ -117,8 +187,7 @@ fn generate_return_conversion(ret_type: &ReturnType) -> (TokenStream2, TokenStre
 				quote! {
 					::meowtonin::ByondValue::new_value(ret).map_err(::std::boxed::Box::from)
 				}
-			};
-			(quote!(#ty), conversion)
+			}
 		}
 	}
 }
@@ -134,7 +203,7 @@ fn generate_wrapper_fn(
 	borrowed_variadic: bool,
 	awaits: bool,
 ) -> TokenStream2 {
-	let (return_type, return_conversion) = generate_return_conversion(output);
+	let return_conversion = generate_return_conversion(output);
 	let fixed = if args.variadic {
 		&params[..params.len() - 1]
 	} else {
@@ -164,6 +233,19 @@ fn generate_wrapper_fn(
 		call_args.push(quote! { __callee });
 	}
 
+	// omit `: #return_type` on `ret` so lifetime-parameterized returns like
+	// `Cow<'a, str>` or `&'a str` can borrow straight from the stack StrBufs
+	let call_and_convert = match output {
+		ReturnType::Default => quote! {
+			super::#func_name(#(#call_args),*);
+			#return_conversion
+		},
+		ReturnType::Type(_, _) => quote! {
+			let ret = super::#func_name(#(#call_args),*);
+			#return_conversion
+		},
+	};
+
 	// has to be `super::`, a bare name would find the export below it instead
 	quote! {
 		fn #wrapper_ident(#(#wrapper_params),*)
@@ -171,9 +253,7 @@ fn generate_wrapper_fn(
 		{
 			#(#parsers)*
 
-			let ret: #return_type = super::#func_name(#(#call_args),*);
-
-			#return_conversion
+			#call_and_convert
 		}
 	}
 }
